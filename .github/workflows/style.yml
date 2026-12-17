@@ -1,0 +1,31 @@
+name: Code Style Analysis
+
+on:
+  pull_request:
+  push:
+    branches-ignore: [main]
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  analyse:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        laravel: ['12', '13']
+    name: PHPStan (Laravel ${{ matrix.laravel }})
+    steps:
+      - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: '8.4'
+          extensions: 'mbstring, :excimer'
+          coverage: none
+          tools: composer:v2
+      - run: composer update --with="laravel/framework:^${{ matrix.laravel }}.0" --prefer-stable --prefer-dist --no-interaction
+      - run: composer analyse -- --error-format=github

@@ -1,6 +1,10 @@
-name: Tests
+name: Run Unit Tests
 
-on: [push, pull_request]
+on:
+  pull_request:
+  push:
+    branches-ignore: [main]
+  workflow_call:
 
 permissions:
   contents: read
@@ -11,23 +15,30 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        php: ['8.4', '8.5', '8.6']
         laravel: ['12', '13']
+        dependency-version: [prefer-lowest, prefer-stable]
         excimer: ['excimer', ':excimer']
+        exclude:
+          # Laravel 12 calls spl_object_hash(), deprecated in PHP 8.6.
+          - php: '8.6'
+            laravel: '12'
+    name: PHP ${{ matrix.php }} / Laravel ${{ matrix.laravel }} / ${{ matrix.dependency-version }} / ${{ matrix.excimer }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
         with:
           persist-credentials: false
-      - uses: shivammathur/setup-php@v2
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
         with:
-          php-version: '8.4'
-          extensions: 'mbstring, ${{ matrix.excimer }}'
+          php-version: ${{ matrix.php }}
+          # Upstream Excimer 1.2.8 supports PHP 8.6; PECL still stops at 1.2.6.
+          extensions: "mbstring, ${{ matrix.excimer == 'excimer' && 'excimer-wikimedia/php-excimer@563e37489270a4212aa6bcf4cbf5dff1515a360f' || ':excimer' }}"
           coverage: none
-      - run: composer update --with="laravel/framework:^${{ matrix.laravel }}.0" --prefer-dist --no-interaction
+          tools: composer:v2
       - name: Check extension mode
         env:
           EXCIMER_MODE: ${{ matrix.excimer }}
         run: >-
           php -r 'exit(extension_loaded("excimer") === (getenv("EXCIMER_MODE") === "excimer") ? 0 : 1);'
+      - run: composer update --with="laravel/framework:^${{ matrix.laravel }}.0" --${{ matrix.dependency-version }} --prefer-dist --no-interaction
       - run: composer test
-      - if: matrix.excimer == ':excimer'
-        run: composer analyse
