@@ -1,0 +1,23 @@
+<?php
+
+// Symbols for PHPStan when the optional extension is absent.
+const EXCIMER_REAL = 0;
+
+final class ExcimerProfiler
+{
+    public function setPeriod(float $period, float $initial = 0): void {}
+
+    public function setEventType(int $eventType): void {}
+
+    public function start(): void {}
+
+    public function stop(): void {}
+
+    public function getLog(): ExcimerLog {}
+}
+
+final class ExcimerLog
+{
+    /** @return array{profiles: list<array{name: string}>} */
+    public function getSpeedscopeData(): array {}
+}

@@ -1,0 +1,33 @@
+name: Tests
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        laravel: ['12', '13']
+        excimer: ['excimer', ':excimer']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: 'mbstring, ${{ matrix.excimer }}'
+          coverage: none
+      - run: composer update --with="laravel/framework:^${{ matrix.laravel }}.0" --prefer-dist --no-interaction
+      - name: Check extension mode
+        env:
+          EXCIMER_MODE: ${{ matrix.excimer }}
+        run: >-
+          php -r 'exit(extension_loaded("excimer") === (getenv("EXCIMER_MODE") === "excimer") ? 0 : 1);'
+      - run: composer test
+      - if: matrix.excimer == ':excimer'
+        run: composer analyse
