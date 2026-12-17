@@ -1,0 +1,79 @@
+name: Create Release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    uses: ./.github/workflows/tests.yml
+
+  style:
+    uses: ./.github/workflows/style.yml
+
+  release:
+    if: github.repository == 'lacodix/laravel-excimer-profiling' && github.ref == 'refs/heads/main'
+    needs: [tests, style]
+    runs-on: ubuntu-latest
+    concurrency:
+      group: publish-release
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      - name: Check release baseline
+        id: baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          main=$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq '.object.sha')
+          if [[ "$main" != "$GITHUB_SHA" ]]; then
+            echo 'Skipping release: a newer commit is on main.'
+            exit 0
+          fi
+
+          latest=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName // ""')
+          if [[ -z "$latest" ]]; then
+            # Seed the release action with the already published, immutable first tag.
+            tag=$(git ls-remote "https://github.com/$GH_REPO.git" 'refs/tags/v1.0.0^{}')
+            [[ "$tag" == $'dac61bcf621d8471e78cd3507015b6ef370904f9\trefs/tags/v1.0.0^{}' ]]
+            gh release create v1.0.0 --verify-tag --title v1.0.0 --generate-notes
+          else
+            released=$(gh api "repos/$GH_REPO/commits/$latest" --jq '.sha')
+            if [[ "$released" != "$GITHUB_SHA" ]]; then
+              echo 'bump=true' >> "$GITHUB_OUTPUT"
+            fi
+          fi
+      - name: Plan release on push
+        id: version
+        if: steps.baseline.outputs.bump == 'true'
+        uses: rymndhng/release-on-push-action@aebba2bbce07a9474bf95e8710e5ee8a9e922fe2 # v0.28.0
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        with:
+          bump_version_scheme: minor
+          use_github_release_notes: true
+          dry_run: true
+      - name: Publish new release
+        if: steps.version.outputs.tag_name != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ steps.version.outputs.tag_name }}
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          main=$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq '.object.sha')
+          if [[ "$main" != "$GITHUB_SHA" ]]; then
+            echo 'Skipping release: a newer commit is on main.'
+            exit 0
+          fi
+          # Creating the ref fails if the planned name already exists.
+          gh api --method POST "repos/$GH_REPO/git/refs" -f "ref=refs/tags/$RELEASE_TAG" -f "sha=$GITHUB_SHA" --jq '.ref'
+          gh release create "$RELEASE_TAG" --verify-tag --title "$RELEASE_TAG" --generate-notes
